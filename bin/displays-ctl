@@ -62,6 +62,35 @@ NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 MODE_RE = re.compile(r"^(\d+)x(\d+)@(\d+(?:\.\d+)?)$")
 INTERNAL_RE = re.compile(r"^(eDP|LVDS|DSI)-")
 
+# Omarchy 4.5 gives every screen its own workspaces 1-10 (Hyprland's 1-10, 11-20,
+# ...) and rearranges them whenever a screen or the config changes
+# (default/hypr/monitor-workspaces.lua). This plugin numbers workspaces across
+# the screens instead, so the generated file switches that off and puts the
+# workspace keys back on plain Hyprland: Super + 7 is always workspace 7,
+# wherever it is. Older Omarchy has no o.workspaces, and this does nothing.
+TAKEOVER_LUA = """
+-- Workspaces are numbered across screens here (1-5 main, 6-10 other), so
+-- Omarchy's per-screen workspaces are switched off and the keys rebound.
+if o and o.workspaces then
+  o.workspaces.reconcile = function() end
+  for ws = 1, 10 do
+    local key = "code:" .. tostring(ws + 9)
+    local id = tostring(ws)
+    o.rebind("SUPER + " .. key, "Switch to workspace " .. ws, hl.dsp.focus({ workspace = id }))
+    o.rebind("SUPER + SHIFT + " .. key, "Move window to workspace " .. ws, hl.dsp.window.move({ workspace = id, follow = true }))
+    o.rebind("SUPER + SHIFT + ALT + " .. key, "Move window silently to workspace " .. ws, hl.dsp.window.move({ workspace = id, follow = false }))
+  end
+  for _, d in ipairs({ { "LEFT", "l", "left" }, { "RIGHT", "r", "right" }, { "UP", "u", "up" }, { "DOWN", "d", "down" } }) do
+    o.rebind("SUPER + SHIFT + ALT + " .. d[1], "Move workspace to " .. d[3] .. " monitor", function()
+      local target = hl.get_monitor(d[2])
+      if target then
+        hl.dispatch(hl.dsp.workspace.move({ monitor = target.name }))
+      end
+    end)
+  end
+end
+"""
+
 
 def hyprctl(*args):
     return subprocess.run(["hyprctl", *args], capture_output=True, text=True).stdout
@@ -150,7 +179,28 @@ def render_lua(mons, state, plan):
         for i, ws in enumerate(ids):
             default = ", default = true" if i == 0 else ""
             lines.append(f'hl.workspace_rule({{ workspace = "{ws}", monitor = "{name}"{default} }})')
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n" + TAKEOVER_LUA
+
+
+def fold_strays():
+    # Workspaces above 10 come from Omarchy's per-screen numbering (11-20 is the
+    # second screen's 1-10). Give each one back a number in 1-10, the same slot
+    # when it is free, so its windows show up on the bar and under Super + N.
+    taken = set()
+    strays = []
+    for ws in json.loads(hyprctl("workspaces", "-j") or "[]"):
+        if 1 <= ws["id"] <= 10:
+            taken.add(ws["id"])
+        elif ws["id"] > 10 and ws.get("windows", 0) > 0:
+            strays.append(ws["id"])
+    for old in sorted(strays):
+        wanted = (old - 1) % 10 + 1
+        free = [wanted] + [i for i in range(1, 11) if i != wanted]
+        new = next((i for i in free if i not in taken), None)
+        if new is None:
+            return
+        dispatch(f'hl.dsp.workspace.change_id({{ workspace = "{old}", id = {new} }})')
+        taken.add(new)
 
 
 def move_workspaces(plan):
@@ -186,6 +236,7 @@ def apply(state=None, force_reload=False):
         write_file(LUA_PATH, text)
     if changed or force_reload:
         hyprctl("reload")
+    fold_strays()
     move_workspaces(plan)
 
     # Written in place rather than replaced, so the bar widgets' file watch

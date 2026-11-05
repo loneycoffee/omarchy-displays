@@ -32,6 +32,17 @@ With this, Omarchy's own *Display* widget can come off the bar
 (`omarchy plugin disable omarchy.monitor`); brightness stays on the keyboard
 keys.
 
+## Omarchy 4.5 and later
+
+Omarchy 4.5 gives every screen its own workspaces 1–10. This plugin keeps
+numbering them across screens instead (1–5 on the main screen, 6–10 on the
+other), so its generated `hyprland.lua` switches Omarchy's per-screen
+rearranging off and puts Super + 1…0 (also with Shift, and Shift + Alt) and
+Super + Shift + Alt + arrows back on plain Hyprland. Super + 7 is always
+workspace 7, whichever screen it is on. Workspaces Omarchy numbered above 10
+are renumbered into 1–10 the next time the layout is applied. Use
+`displays-workspaces` on the bar, not `omarchy.workspaces`.
+
 ## Install
 
 ```bash
