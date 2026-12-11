@@ -105,6 +105,12 @@ def live_monitors():
     return sorted(mons, key=lambda m: (m["x"], m["y"], m["name"]))
 
 
+def numbered_workspaces():
+    # Special workspaces (special:scratchpad) come without an "id" in Hyprland's
+    # JSON, and none of them is ever numbered or moved across screens here.
+    return [ws for ws in json.loads(hyprctl("workspaces", "-j") or "[]") if isinstance(ws.get("id"), int)]
+
+
 def load_state():
     try:
         with open(STATE_PATH) as f:
@@ -188,7 +194,7 @@ def fold_strays():
     # when it is free, so its windows show up on the bar and under Super + N.
     taken = set()
     strays = []
-    for ws in json.loads(hyprctl("workspaces", "-j") or "[]"):
+    for ws in numbered_workspaces():
         if 1 <= ws["id"] <= 10:
             taken.add(ws["id"])
         elif ws["id"] > 10 and ws.get("windows", 0) > 0:
@@ -206,7 +212,7 @@ def fold_strays():
 def move_workspaces(plan):
     # Rules only place workspaces when they are created; existing ones move here.
     target = {ws: name for name, ids in plan for ws in ids}
-    for ws in json.loads(hyprctl("workspaces", "-j") or "[]"):
+    for ws in numbered_workspaces():
         dest = target.get(ws["id"])
         if dest and ws["monitor"] != dest:
             dispatch(f'hl.dsp.workspace.move({{ workspace = "{ws["id"]}", monitor = "{dest}" }})')
@@ -214,7 +220,7 @@ def move_workspaces(plan):
     # Each screen should show one of its own workspaces, then focus goes back
     # to where it was (that workspace may now be on another screen).
     focused = json.loads(hyprctl("activeworkspace", "-j") or "{}").get("id")
-    showing = {m["name"]: m["activeWorkspace"]["id"] for m in live_monitors() if not m.get("disabled")}
+    showing = {m["name"]: m["activeWorkspace"].get("id") for m in live_monitors() if not m.get("disabled")}
     for name, ids in plan:
         if showing.get(name) not in ids:
             dispatch(f'hl.dsp.focus({{ workspace = "{ids[0]}" }})')
